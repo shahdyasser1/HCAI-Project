@@ -17,6 +17,7 @@
     --accent-hover: #105344;
     --accent-ink: #ffffff;
     --border: #d8e3df;
+    --control-border: #6b7c76;
     --user: #e3efff;
     --user-border: #9bbce8;
     --user-mark: #316db5;
@@ -38,6 +39,7 @@
     --accent-hover: #ffe600;
     --accent-ink: #000;
     --border: #fff;
+    --control-border: #fff;
     --user: #10243d;
     --user-border: #ffe600;
     --user-mark: #ffe600;
@@ -53,7 +55,7 @@
   body { margin: 0; min-height: 100vh; color: var(--text); background: var(--page); font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; line-height: 1.55; }
   button, select, input, textarea { font: inherit; color: var(--text); }
   button, select, input, textarea, summary { -webkit-tap-highlight-color: transparent; }
-  button, select, input, textarea { border: 1px solid var(--border); border-radius: .8rem; background: var(--surface); padding: .65rem .85rem; }
+  button, select, input, textarea { border: 1px solid var(--control-border); border-radius: .8rem; background: var(--surface); padding: .65rem .85rem; }
   button { cursor: pointer; min-height: 2.75rem; transition: background-color .16s ease, border-color .16s ease, transform .16s ease; }
   button:hover { border-color: var(--accent); }
   button:active { transform: translateY(1px); }
@@ -164,7 +166,7 @@
       </div>
     </div>
       <div class="header-actions" aria-label="Quick settings">
-      <button id="langBtn" class="quiet-button" type="button" aria-label="Switch language to Arabic">العربية</button>
+      <button id="langBtn" class="quiet-button" type="button" lang="ar" aria-label="العربية: Switch language to Arabic">العربية</button>
       <button id="helpBtn" class="quiet-button" type="button">Help</button>
     </div>
   </div>
@@ -311,7 +313,7 @@ function applyLang() {
   const s = tr();
   document.documentElement.lang = lang; document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   $("title").textContent = s.title; document.title = s.title; $("tagline").textContent = s.tagline;
-  $("langBtn").textContent = s.lang; $("langBtn").setAttribute("aria-label", s.langAria);
+  $("langBtn").textContent = s.lang; $("langBtn").lang = lang === "ar" ? "en" : "ar"; $("langBtn").setAttribute("aria-label", s.lang + ": " + s.langAria);
   $("contrastBtn").textContent = s.contrast; $("helpBtn").textContent = s.help; $("replayBtn").textContent = s.replay;
   $("logLabel").textContent = s.conv; $("quickLabel").textContent = s.quick; $("leafletLabel").textContent = s.yourLeaflet;
   $("leafletTextLabel").textContent = s.leafletLabel; $("sampleBtn").textContent = s.sample; $("clearBtn").textContent = s.clear;
@@ -337,7 +339,7 @@ function bubble(who, cls) {
   const w = document.createElement("span"); w.className = "who"; w.textContent = who; d.appendChild(w);
   $("log").appendChild(d); return d;
 }
-function addText(d, text, tag) { const p = document.createElement("p"); p.style.margin = ".2rem 0"; if (tag) { const t = document.createElement("span"); t.className = "example-tag"; t.textContent = tag + " "; p.appendChild(t); } p.appendChild(document.createTextNode(text)); d.appendChild(p); return p; }
+function addText(d, text, tag) { const p = document.createElement("p"); p.dir = "auto"; p.style.margin = ".2rem 0"; if (tag) { const t = document.createElement("span"); t.className = "example-tag"; t.textContent = tag + " "; p.appendChild(t); } p.appendChild(document.createTextNode(text)); d.appendChild(p); return p; }
 let userActed = false;
 document.addEventListener("click", () => { userActed = true; }); document.addEventListener("keydown", () => { userActed = true; });
 function scrollEnd(d) { $("log").scrollTop = $("log").scrollHeight; if (d && userActed) d.focus({preventScroll:true}); }
