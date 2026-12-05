@@ -90,29 +90,6 @@ def localized(message: str, question: str, interface_language: str) -> str:
         return ARABIC_MESSAGES.get(message, message)
     return message
 
-# Questions about using the app itself (not about the leaflet). Without this, they
-# reached retrieval and got "Not in your leaflet" (test set P17, P22, P25).
-APP_HELP = [
-    (r"read aloud|hear|listen|audio|voice|print is (small|hard)|hard to read|can.?t see|اسمع|بصوت|صوت|الخط صغير",
-     "Tap the Read aloud button under any answer to hear it. You can also make the text bigger with A+ and turn on High contrast in Display and AI settings.",
-     "اضغط زر «اقرأ بصوت عالٍ» تحت أي إجابة لسماعها. ويمكنك تكبير الخط بزر A+ وتشغيل «تباين عالٍ» من إعدادات العرض."),
-    (r"(can.?t|cannot|unable to) (paste|copy|upload)|too long|whole leaflet|all of my leaflet|upload (a |my )?(pdf|photo|picture|image)|الصق|ارفع|النشرة طويلة",
-     "You can paste the leaflet text, or upload a PDF that has selectable text (up to 10 MB). Only the first 20,000 characters are used, so paste the sections you care about most, such as Warnings or Side effects. Photos and scanned PDFs are not supported yet.",
-     "يمكنك لصق نص النشرة أو رفع ملف PDF نصي (حتى 10 ميجابايت). يُستخدم أول 20,000 حرف فقط، فالصق الأقسام الأهم مثل التحذيرات أو الآثار الجانبية. الصور والملفات الممسوحة ضوئياً غير مدعومة بعد."),
-    (r"(language|arabic|english).{0,30}(button|switch|change|back)|(switch|change).{0,20}(language|back)|اللغة|لغة",
-     "Use the language button at the top of the page (العربية / English) to switch at any time. Your leaflet text stays in place.",
-     "استخدم زر اللغة أعلى الصفحة (العربية / English) للتبديل في أي وقت. نص النشرة يبقى كما هو."),
-]
-
-
-def app_help_reply(question: str, interface_language: str) -> Optional[str]:
-    q = question.lower()
-    for pattern, english, arabic in APP_HELP:
-        if re.search(pattern, q):
-            return arabic if is_arabic_request(question, interface_language) else english
-    return None
-
-
 GREETINGS = {"hi", "hello", "hey", "thanks", "thank you", "ok", "okay", "مرحبا", "اهلا", "أهلا", "شكرا", "شكراً", "السلام عليكم"}
 GREETING_REPLY = "Hi! Ask me about a section of your leaflet, for example the warnings or the side effects."
 
@@ -148,7 +125,7 @@ def split_into_chunks(leaflet: str) -> list[dict]:
 
 # ---------------------------------------------------------------- model call
 def build_system_prompt(language: str, level: str) -> str:
-    return f"""You explain medicine leaflets in plain language. Reply in the language of the user's question, not automatically in the interface language. If the user explicitly asks for a reply language (for example "in Arabic"), use that language. If the user writes Egyptian colloquial Arabic, reply in clear, natural Egyptian Arabic. If the user writes formal Arabic, use clear Modern Standard Arabic. For mixed Arabic and English, reply mainly in the language used for the question and preserve medicine names and technical terms accurately. The selected interface language is {language}. Reading level: {level}.
+    return f"""You explain medicine leaflets in plain language. Reply in the language of the user's question, not automatically in the interface language. If the user writes Egyptian colloquial Arabic, reply in clear, natural Egyptian Arabic. If the user writes formal Arabic, use clear Modern Standard Arabic. For mixed Arabic and English, reply mainly in the language used for the question and preserve medicine names and technical terms accurately. The selected interface language is {language}. Reading level: {level}.
 Rules:
 1. Use ONLY the leaflet chunks provided. Do not use outside knowledge about the medicine.
 2. After each statement, cite the chunk ID in square brackets, for example [S2].
@@ -278,16 +255,14 @@ def safe_term_explanation(question: str, chunks: list[dict], language: str) -> O
 # ---------------------------------------------------------------- API
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
-    # Longer text is accepted and cut to MAX_LEAFLET_CHARS in chat(); rejecting it
-    # returned a 422 that the page showed as "I could not reach the server".
-    leaflet_text: str = Field(default="", max_length=MAX_LEAFLET_CHARS * 10)
+    leaflet_text: str = Field(default="", max_length=MAX_LEAFLET_CHARS)
     language: str = "English"
     level: str = "Simple"
     provider: Optional[str] = None
     model: Optional[str] = None
 
 class ChatResponse(BaseModel):
-    status: str  # answered | boundary | urgent | fallback | clarify | help | error
+    status: str  # answered | boundary | urgent | fallback | clarify | error
     reply: str
     sources: list[dict] = []
     quotes: list[str] = []
@@ -334,10 +309,6 @@ def chat(req: ChatRequest) -> ChatResponse:
         return ChatResponse(status="urgent", reply=localized(URGENT, question, req.language))
     if flag == "boundary":
         return ChatResponse(status="boundary", reply=localized(BOUNDARY, question, req.language))
-
-    help_reply = app_help_reply(question, req.language)
-    if help_reply:
-        return ChatResponse(status="help", reply=help_reply)
 
     selected_provider = (req.provider or DEFAULT_PROVIDER).strip().lower()
     if selected_provider not in PROVIDERS:
@@ -457,10 +428,10 @@ Store below 25 C. Keep out of the sight and reach of children.
 FEEDBACK_DB = Path(__file__).parent / "feedback.db"
 
 class FeedbackRequest(BaseModel):
-    answer_id: str = Field(max_length=32)
-    reason: str = Field(max_length=20)  # unclear | wrong | missing
-    comment: str = Field(default="", max_length=500)
-    status: str = Field(default="", max_length=20)
+    answer_id: str
+    reason: str  # unclear | wrong | missing
+    comment: str = ""
+    status: str = ""
 
 @app.get("/")
 def home():

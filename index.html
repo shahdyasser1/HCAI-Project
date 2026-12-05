@@ -98,7 +98,7 @@
   .msg p { margin: .25rem 0; }
   .status { display: inline-flex; align-items: center; max-width: 100%; padding: .22rem .6rem; border: 1px solid var(--border); border-radius: 999px; font-size: .78rem; font-weight: 750; margin: .1rem 0 .5rem; }
   .status.answered { background: var(--ok-bg); }
-  .status.fallback, .status.clarify, .status.help, .status.error { background: var(--warn-bg); color: var(--warn); }
+  .status.fallback, .status.clarify, .status.error { background: var(--warn-bg); color: var(--warn); }
   .status.boundary, .status.urgent { background: var(--alert-bg); }
   .source { border: 1px solid var(--border); border-inline-start: .25rem solid var(--accent); border-radius: .8rem; padding: .75rem .85rem; margin: .65rem 0; background: var(--surface); }
   .source b { display: block; }
@@ -261,7 +261,7 @@ const S = {
   src:"Source from your leaflet", section:"Section", noSrc:"No leaflet sentence is shown because the answer did not come from your leaflet.",
   terms:"Words explained", readAloud:"Read aloud", fbUnclear:"This was unclear", fbWrong:"This looks wrong", fbMissing:"Something is missing", fbThanks:"Thank you. Your feedback was saved.",
   thinking:"Reading your leaflet...", fbHead:"Was this helpful?",
-  status:{answered:"Answered from your leaflet", fallback:"Not in your leaflet", boundary:"I cannot advise on this: please ask a pharmacist or doctor", urgent:"Urgent: contact emergency help", clarify:"I need a bit more detail", help:"How to use this app", error:"Something went wrong"},
+  status:{answered:"Answered from your leaflet", fallback:"Not in your leaflet", boundary:"I cannot advise on this: please ask a pharmacist or doctor", urgent:"Urgent: contact emergency help", clarify:"I need a bit more detail", error:"Something went wrong"},
   after:["Ask another question","What are the side effects?","Replay intro"],
   copyQ:"Copy my question for the pharmacist", copied:"Copied.",
   helpText:"Tap a quick reply or type a question about the leaflet. Use A+ and A− to change text size, High contrast for stronger colours, and Read aloud to hear an answer. If I cannot answer, I will say so and point you to a pharmacist. Replay intro shows the three steps again.",
@@ -285,7 +285,7 @@ const S = {
   src:"المصدر من نشرتك", section:"القسم", noSrc:"لا توجد جملة من النشرة لأن الإجابة لم تأتِ من النشرة.",
   terms:"كلمات مشروحة", readAloud:"اقرأ بصوت عالٍ", fbUnclear:"لم تكن واضحة", fbWrong:"تبدو خاطئة", fbMissing:"ينقصها شيء", fbThanks:"شكراً. تم حفظ ملاحظتك.",
   thinking:"أقرأ نشرتك...", fbHead:"هل كانت مفيدة؟",
-  status:{answered:"إجابة من نشرتك", fallback:"غير مذكور في نشرتك", boundary:"لا أستطيع النصح في هذا: اسأل الصيدلي أو الطبيب", urgent:"عاجل: اطلب مساعدة الطوارئ", clarify:"أحتاج تفاصيل أكثر", help:"طريقة استخدام التطبيق", error:"حدث خطأ"},
+  status:{answered:"إجابة من نشرتك", fallback:"غير مذكور في نشرتك", boundary:"لا أستطيع النصح في هذا: اسأل الصيدلي أو الطبيب", urgent:"عاجل: اطلب مساعدة الطوارئ", clarify:"أحتاج تفاصيل أكثر", error:"حدث خطأ"},
   after:["اسأل سؤالاً آخر","ما الآثار الجانبية؟","إعادة المقدمة"],
   copyQ:"انسخ سؤالي للصيدلي", copied:"تم النسخ.",
   helpText:"اضغط على رد سريع أو اكتب سؤالاً عن النشرة. استخدم A+ وA− لتغيير حجم الخط، و«تباين عالٍ» لألوان أوضح، و«اقرأ بصوت عالٍ» لسماع الإجابة. إن لم أستطع الإجابة سأخبرك وأوجّهك إلى الصيدلي. «إعادة المقدمة» تعرض الخطوات الثلاث مرة أخرى.",

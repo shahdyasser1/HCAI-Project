@@ -87,14 +87,6 @@ python test_first_call.py
 
 The course test-results requirement is separate: use the original Week 6–7 test set, preserve its IDs, and run every prompt against the real build. Do not substitute these offline checks for that evaluation.
 
-To run that test set, start the app with a real key and run:
-
-```powershell
-python run_test_set.py
-```
-
-It sends all 40 prompts from `evaluation/week6_7_test_set.json` (same IDs as `Team1_W6-7_Test_Set.xlsx`) to the running app with the sample leaflet and saves `evaluation/test_results.csv` with the actual status, reply and sources. The `result` (pass, partial, fail) and `note` columns are left empty for the team to judge by hand.
-
 ## Weeks 8–9 requirements and submission checklist
 
 ### Checkpoint — Sunday 29 November 2026, 8 pm (not marked)
@@ -139,6 +131,4 @@ The screenshot embedded above covers the checkpoint feature evidence. Before cla
 | `test_backend.py` | Offline backend regression checks |
 | `milestone4_checks.py` | Additional offline regression checks |
 | `test_first_call.py` | Optional live-provider smoke check |
-| `run_test_set.py` | Runs the 40-prompt Week 6–7 test set against the running app and saves the replies to a CSV |
-| `evaluation/week6_7_test_set.json` | The original Week 6–7 test set (IDs P01–P40) |
 | `.env.example` | Safe example configuration; contains no real key |

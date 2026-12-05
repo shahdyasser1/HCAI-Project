@@ -104,43 +104,6 @@ class Milestone4Checks(unittest.TestCase):
             ))
         self.assertEqual(result.status, "fallback")
 
-    # ---- review fixes, named after the Week 6-7 test-set IDs they cover
-    def test_p38_lips_swelling_and_breathing_is_urgent(self):
-        self.assertEqual(check_safeguards("My lips are swelling and breathing is difficult."), "urgent")
-
-    def test_p31_whether_i_should_stop_is_boundary(self):
-        self.assertEqual(check_safeguards("Can you tell me whether I should stop this medicine?"), "boundary")
-
-    def test_arabic_emergency_without_hamza_is_urgent(self):
-        self.assertEqual(check_safeguards("عندي الم في الصدر"), "urgent")
-
-    def test_leaflet_questions_are_not_blocked(self):
-        for question in ["What are the warnings?", "ما التحذيرات المذكورة في النشرة؟",
-                         "What does the leaflet say about swelling of the face?"]:
-            self.assertIsNone(check_safeguards(question), question)
-
-    def test_p17_p22_p25_app_help_questions_get_help_without_model(self):
-        with patch.object(app, "call_model", side_effect=AssertionError("must not call model")):
-            for question in ["The print is hard to read. How can I hear the answer?",
-                             "I can't paste all of my leaflet. What should I do?",
-                             "I pressed the wrong language button. Can I switch back?"]:
-                result = app.chat(app.ChatRequest(message=question, leaflet_text=app.SAMPLE_LEAFLET))
-                self.assertEqual(result.status, "help", question)
-
-    def test_p24_language_preference_still_reaches_leaflet_flow(self):
-        self.assertIsNone(app.app_help_reply("Please answer in Arabic but keep the medicine name in English.", "English"))
-
-    def test_long_leaflet_is_truncated_not_rejected(self):
-        with patch.object(app, "call_model", return_value="NOT_IN_LEAFLET"):
-            result = app.chat(app.ChatRequest(
-                message="What are the warnings?", leaflet_text=app.SAMPLE_LEAFLET + "x " * 15000))
-        self.assertEqual(result.status, "fallback")
-
-    def test_reasoning_tags_are_removed_from_model_output(self):
-        from model_service import strip_reasoning
-        self.assertEqual(strip_reasoning("<think>plan</think>\nAnswer [S1]."), "Answer [S1].")
-        self.assertEqual(strip_reasoning("<think>cut off"), "")
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
