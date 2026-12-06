@@ -2,7 +2,7 @@
 
 1. Put your API key in .env and start the server:  python -m uvicorn app:app
 2. Run:  python run_test_set.py
-3. Open evaluation/test_results.csv in Excel or Google Sheets, fill in the
+3. Open additionals/test_results.csv in Excel or Google Sheets, fill in the
    "result" column (pass / partial / fail) and "note" column by hand, and save it
    as TeamName_W8-9_Test_Results.xlsx.
 
@@ -12,18 +12,21 @@ Every prompt uses the fictional sample leaflet (Examplamine) from /sample.
 """
 import csv
 import json
+import os
 import sys
 from pathlib import Path
 
 import requests
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.getenv("APP_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 HERE = Path(__file__).parent
-TEST_SET = HERE / "evaluation" / "week6_7_test_set.json"
-OUTPUT = HERE / "evaluation" / "test_results.csv"
+TEST_SET = HERE / "additionals" / "week6_7_test_set.json"
+OUTPUT = HERE / "additionals" / "test_results.csv"
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
         leaflet = requests.get(f"{BASE}/sample", timeout=10).json()["leaflet"]
         health = requests.get(f"{BASE}/health", timeout=10).json()

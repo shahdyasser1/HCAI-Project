@@ -13,6 +13,7 @@ A Team 1 Human–AI Interaction course prototype for helping patients and genera
 ## What the prototype does
 
 - Accepts pasted leaflet text or a selectable-text PDF (up to 10 MB and 100 pages); PDF text is extracted in memory.
+- If the leaflet field is empty, looks for a matching medicine name in extracted_leaflets/*.md and uses that local leaflet. It asks for the medicine name or pasted leaflet text if there is no match or more than one match.
 - Finds relevant leaflet passages using BM25-style lexical retrieval and a small Arabic/English synonym map.
 - Sends the question and retrieved passages to a configured language-model provider and displays an answer with citations and supporting quotes.
 - Supports English and Arabic, with instructions for Egyptian Arabic and Modern Standard Arabic.
@@ -68,6 +69,8 @@ For the clean-clone requirement, verify these steps from a fresh clone of the su
 4. The backend checks citations and supporting quotes. It retries once when checks fail, then uses a fallback if the answer is still invalid.
 5. The interface displays the answer and its sources so the user can inspect the evidence.
 
+If the user clears the leaflet field, the backend matches a medicine name mentioned in the question to a Markdown filename in extracted_leaflets/ (for example, Panadol.md). It uses only that file as the answer source and shows the matched medicine name in the UI. If no exact filename match is present, or multiple medicines are named, it asks the user to clarify. The library files must be present in the repository for this feature to work from a clean clone.
+
 The application supports Groq, OpenAI, Anthropic, and OpenAI-compatible providers. The API key stays in the backend environment. Questions and retrieved leaflet passages are sent to the selected model provider; use only fictional, public, or synthetic leaflet content.
 
 ## Checks
@@ -87,13 +90,22 @@ python test_first_call.py
 
 The course test-results requirement is separate: use the original Week 6–7 test set, preserve its IDs, and run every prompt against the real build. Do not substitute these offline checks for that evaluation.
 
+The original live run is recorded in `additionals/test_results.csv`; the graded workbook is in `submision/Team1_W8-9_Test_Results.xlsx`. The added exploratory prompt suites each have 40 cases and are stored in `additionals/week6_test_set.json` through `week9_test_set.json`. Run them against an already-running server (set `APP_BASE_URL` to its address; the default is port 8000):
+
+```powershell
+$env:APP_BASE_URL = "http://127.0.0.1:8001"
+python run_week_suites.py all
+```
+
+Their raw status outputs are in `additionals/week*_test_results.csv`. These added suites are exploratory; they do not replace the official original P01–P40 grading run. Their `result` and `note` fields need human grading.
+
 To run that test set, start the app with a real key and run:
 
 ```powershell
 python run_test_set.py
 ```
 
-It sends all 40 prompts from `evaluation/week6_7_test_set.json` (same IDs as `Team1_W6-7_Test_Set.xlsx`) to the running app with the sample leaflet and saves `evaluation/test_results.csv` with the actual status, reply and sources. The `result` (pass, partial, fail) and `note` columns are left empty for the team to judge by hand.
+It sends all 40 prompts from `additionals/week6_7_test_set.json` (same IDs as `Team1_W6-7_Test_Set.xlsx`) to the running app with the sample leaflet and saves `additionals/test_results.csv` with the actual status, reply and sources. The `result` (pass, partial, fail) and `note` columns are left empty for the team to judge by hand.
 
 ## Weeks 8–9 requirements and submission checklist
 
@@ -121,9 +133,9 @@ The instructor will open and run the live project and ask each member one questi
 - Documents must contain real text (PDF, Word, or Google Docs); the test results must be Excel or Google Sheets. Do not submit ZIP or RAR files.
 - Never commit an API key. If a key was committed, remove it from the repository and rotate it.
 
-## Current evidence gaps to resolve
+## Current submission status
 
-The screenshot embedded above covers the checkpoint feature evidence. Before claiming the full Milestone 4 requirements are complete, verify the clean-clone run and pushed code, prepare the three feature screenshots and Principle Ladder paragraph, run the original Week 6–7 test set and summarize its results, complete the five-entry fix log, and perform the accessibility checks using the team's plan. Keep evidence honest: the offline regression checks are not the course test run or accessibility measurements.
+The five required Milestone 4 documents are in `submision/`. Supporting test data, run outputs, scripts, and screenshot evidence are in `additionals/`. The accessibility report records checks that remain incomplete (NVDA, a classmate peer task, a full Arabic low-vision task, and a separate grayscale review). Some live model responses fell back or were rate-limited; see the result workbook and fix log. Before submission, verify the project from a clean clone, push all intended code to the existing GitHub repository, and upload the five files from `submision/` to the existing Drive folder's `Week 8-9` subfolder.
 
 ## Project files
 
@@ -139,6 +151,9 @@ The screenshot embedded above covers the checkpoint feature evidence. Before cla
 | `test_backend.py` | Offline backend regression checks |
 | `milestone4_checks.py` | Additional offline regression checks |
 | `test_first_call.py` | Optional live-provider smoke check |
-| `run_test_set.py` | Runs the 40-prompt Week 6–7 test set against the running app and saves the replies to a CSV |
-| `evaluation/week6_7_test_set.json` | The original Week 6–7 test set (IDs P01–P40) |
+| `run_test_set.py` | Runs the 40-prompt Week 6–7 test set against the running app and saves replies under `additionals/` |
+| `additionals/week6_7_test_set.json` | The original Week 6–7 test set (IDs P01–P40) |
+| `submision/` | The five named Milestone 4 files to upload to Drive |
+| `additionals/` | Supporting evaluation data, run outputs, generation scripts, and screenshots |
+| `extracted_leaflets/` | Local Markdown medicine leaflets used when no leaflet text is supplied |
 | `.env.example` | Safe example configuration; contains no real key |

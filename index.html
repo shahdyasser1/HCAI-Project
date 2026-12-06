@@ -267,7 +267,7 @@ const S = {
   after:["Ask another question","What are the side effects?","Replay intro"],
   copyQ:"Copy my question for the pharmacist", copied:"Copied.",
   helpText:"Tap a quick reply or type a question about the leaflet. Use A+ and A− to change text size, High contrast for stronger colours, and Read aloud to hear an answer. If I cannot answer, I will say so and point you to a pharmacist. Replay intro shows the three steps again.",
-  noLeaflet:"Please add a leaflet first, or tap Use the sample leaflet.", networkErr:"I could not reach the server. Your leaflet is still here. Please try again.", tryAgain:"Try again"
+  noLeaflet:"Please add a leaflet first, or tap Use the sample leaflet.", libraryLeaflet:(name)=>"Using the local leaflet for " + name + ".", networkErr:"I could not reach the server. Your leaflet is still here. Please try again.", tryAgain:"Try again"
  },
  ar: {
   level:"التفصيل", simple:"مبسّط", detailed:"مفصّل", provider:"المزوّد", providerAria:"مزوّد الذكاء الاصطناعي", model:"النموذج", display:"العرض", displayControls:"أدوات العرض", settings:"إعدادات العرض والذكاء الاصطناعي", settingsGroup:"الإعدادات", quickSettings:"إعدادات سريعة", conversationHint:"تظل أسئلتك في هذه الصفحة", providerHelp:"يجب أن يطابق مفتاح الخادم المزوّد المختار. تتيح المفاتيح المنفصلة التبديل دون تغيير المفتاح الافتراضي. يمكنك تعديل معرّف النموذج.", pdfLabel:"أو ارفع ملف PDF نصياً (بحد أقصى 10 ميجابايت)", uploadPdf:"استخراج نص PDF", pdfWorking:"جارٍ قراءة الملف مؤقتاً…", pdfDone:(pages,truncated)=>"تم استخراج النص من " + pages + " صفحة." + (truncated ? " تم اختصار النص إلى الحد المسموح به." : "") + " يبقى في جلسة المتصفح الحالية فقط ويُحذف عند التحديث.", pdfError:"تعذر استخراج النص. جرّب ملفاً آخر أو الصق نص النشرة.", page:"صفحة", skip:"تخطَّ المقدمة",
@@ -291,7 +291,7 @@ const S = {
   after:["اسأل سؤالاً آخر","ما الآثار الجانبية؟","إعادة المقدمة"],
   copyQ:"انسخ سؤالي للصيدلي", copied:"تم النسخ.",
   helpText:"اضغط على رد سريع أو اكتب سؤالاً عن النشرة. استخدم A+ وA− لتغيير حجم الخط، و«تباين عالٍ» لألوان أوضح، و«اقرأ بصوت عالٍ» لسماع الإجابة. إن لم أستطع الإجابة سأخبرك وأوجّهك إلى الصيدلي. «إعادة المقدمة» تعرض الخطوات الثلاث مرة أخرى.",
-  noLeaflet:"من فضلك أضف نشرة أولاً أو اضغط «استخدم النشرة التجريبية».", networkErr:"تعذر الوصول إلى الخادم. نشرتك ما زالت موجودة. حاول مرة أخرى.", tryAgain:"حاول مرة أخرى"
+  noLeaflet:"من فضلك أضف نشرة أولاً أو اضغط «استخدم النشرة التجريبية».", libraryLeaflet:(name)=>"أستخدم النشرة المحلية للدواء " + name + ".", networkErr:"تعذر الوصول إلى الخادم. نشرتك ما زالت موجودة. حاول مرة أخرى.", tryAgain:"حاول مرة أخرى"
  }
 };
 // Short plain-language definitions (draft). Review with a pharmacist before real use.
@@ -369,6 +369,7 @@ function speak(text) { if (!("speechSynthesis" in window)) return; speechSynthes
 
 function addAnswer(data, question) {
   const s = tr(); const d = bubble(s.bot, "bot");
+  if (data.leaflet_name) { const note = document.createElement("div"); note.className = "status"; note.setAttribute("role", "status"); note.textContent = s.libraryLeaflet(data.leaflet_name); d.appendChild(note); }
   const st = document.createElement("div"); st.className = "status " + data.status; st.textContent = "Status: ".replace("Status", lang === "ar" ? "الحالة" : "Status") + s.status[data.status]; d.appendChild(st);
   addText(d, data.reply);
   if (data.status === "answered") { sourceBox(d, data.sources, data.quotes); termChips(d, data.reply + " " + (data.sources || []).map(x => x.text).join(" ")); }
@@ -403,7 +404,6 @@ async function askServer(question, shown) {
   const wait = bubble(s.bot, "bot"); addText(wait, s.thinking); scrollEnd(wait);
   const editedPdfText = pdfLeafletText && $("leafletText").value === pdfLeafletDisplay;
   const leaflet = stage === 3 ? (editedPdfText ? pdfLeafletText : $("leafletText").value) : sampleLeaflet;
-  if (!leaflet.trim()) { wait.remove(); const d = bubble(s.bot, "bot"); addText(d, s.noLeaflet); scrollEnd(d); return null; }
   try {
     const r = await fetch("/chat", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({message: question, leaflet_text: leaflet, language: lang === "ar" ? "Arabic" : "English", level: $("levelSel").value, provider: $("providerSel").value, model: $("modelSel").value.trim()})});
     const data = await r.json();

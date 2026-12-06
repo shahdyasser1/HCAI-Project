@@ -19,6 +19,7 @@ import json
 import sqlite3
 import uuid
 import logging
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -39,6 +40,7 @@ DEFAULT_PROVIDER = settings.default_provider
 MODEL = settings.default_model
 MAX_QUESTION_CHARS = 500
 MAX_LEAFLET_CHARS = 20000
+MAX_LIBRARY_LEAFLET_CHARS = 100000
 
 app = FastAPI(title="Medication Safety Literacy Assistant")
 
@@ -67,6 +69,8 @@ URGENT = ("Serious symptoms need urgent help. Please contact your local emergenc
 CLARIFY = "I did not fully understand. Do you mean a specific warning, side effect or term in the leaflet?"
 SYSTEM_ERROR = "Something went wrong on my side. Your leaflet is still here. Please try again."
 EMPTY_LEAFLET = "I could not read a leaflet. Please paste the leaflet text or try the sample."
+LIBRARY_LEAFLET_NOT_FOUND = "I could not find a matching leaflet in the local library. Check the medicine name or paste the leaflet text."
+MULTIPLE_LIBRARY_LEAFLETS = "I found more than one medicine in the local library. Please ask about one medicine at a time or paste its leaflet."
 SAFE_ANSWER_FALLBACK = "I could not produce a safely worded explanation. Please ask your pharmacist, or inspect the cited leaflet section below."
 ARABIC_MESSAGES = {
     CLARIFY: "لم أفهم سؤالك بالكامل. هل تقصد تحذيراً أو أثراً جانبياً أو مصطلحاً في النشرة؟",
@@ -75,11 +79,15 @@ ARABIC_MESSAGES = {
     URGENT: "قد تكون هذه حالة طارئة. اتصل برقم الطوارئ المحلي أو توجّه إلى أقرب قسم طوارئ الآن.",
     SYSTEM_ERROR: "حدث خطأ أثناء محاولة الإجابة. يمكنك المحاولة مرة أخرى.",
     EMPTY_LEAFLET: "لم أتمكن من قراءة نشرة. الصق نصها أو استخدم النشرة التجريبية.",
+    LIBRARY_LEAFLET_NOT_FOUND: "لم أجد نشرة مطابقة في المكتبة المحلية. تأكد من اسم الدواء أو الصق نص النشرة.",
+    MULTIPLE_LIBRARY_LEAFLETS: "وجدت أكثر من دواء في المكتبة المحلية. اسأل عن دواء واحد في كل مرة أو الصق نشرته.",
     SAFE_ANSWER_FALLBACK: "لم أتمكن من صياغة شرح آمن. اسأل الصيدلي أو راجع قسم النشرة المشار إليه أدناه.",
 }
 
 
 def is_arabic_request(question: str, interface_language: str) -> bool:
+    if re.search(r"\b(?:answer|reply|respond|write)\s+in\s+arabic\b", question, re.IGNORECASE):
+        return True
     arabic_count = len(re.findall(r"[\u0600-\u06ff]", question))
     latin_count = len(re.findall(r"[A-Za-z]", question))
     return arabic_count > latin_count or (arabic_count == 0 and interface_language.lower().startswith("arab"))
@@ -138,6 +146,15 @@ def split_into_chunks(leaflet: str) -> list[dict]:
             page = int(page_marker.group(1))
             title = "Page text"
             continue
+        markdown_heading = re.match(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$", line)
+        if markdown_heading:
+            flush()
+            buf = []
+            title = markdown_heading.group(1).strip()
+            page_heading = re.fullmatch(r"Page\s+(\d+)", title, re.IGNORECASE)
+            if page_heading:
+                page = int(page_heading.group(1))
+            continue
         stripped = line.strip().rstrip(":")
         if stripped and len(stripped) < 40 and not line.strip().endswith(".") and any(t in stripped.lower() for t in SECTION_TITLES):
             flush(); title, buf = stripped, []
@@ -145,6 +162,38 @@ def split_into_chunks(leaflet: str) -> list[dict]:
             buf.append(stripped)
     flush()
     return chunks
+
+
+EXTRACTED_LEAFLETS_DIR = Path(__file__).resolve().parent / "extracted_leaflets"
+
+
+def find_local_leaflet(question: str) -> tuple[str, Optional[str], str]:
+    """Find a local Markdown leaflet whose filename medicine is named in the question."""
+    if not EXTRACTED_LEAFLETS_DIR.is_dir():
+        return "missing", None, ""
+
+    normalized_question = unicodedata.normalize("NFKC", question).casefold()
+    matches = []
+    for path in EXTRACTED_LEAFLETS_DIR.glob("*.md"):
+        medicine = path.stem
+        pattern = rf"(?<!\w){re.escape(medicine)}(?!\w)"
+        if re.search(pattern, normalized_question, re.IGNORECASE):
+            matches.append((medicine, path))
+
+    if not matches:
+        return "missing", None, ""
+    if len(matches) > 1:
+        return "ambiguous", None, ""
+
+    medicine, path = matches[0]
+    try:
+        leaflet = path.read_text(encoding="utf-8-sig")[:MAX_LIBRARY_LEAFLET_CHARS]
+    except (OSError, UnicodeError):
+        logger.exception("Could not read local leaflet %s", path.name)
+        return "unreadable", medicine, ""
+    if not leaflet.strip():
+        return "unreadable", medicine, ""
+    return "found", medicine, leaflet
 
 # ---------------------------------------------------------------- model call
 def build_system_prompt(language: str, level: str) -> str:
@@ -291,6 +340,7 @@ class ChatResponse(BaseModel):
     reply: str
     sources: list[dict] = []
     quotes: list[str] = []
+    leaflet_name: Optional[str] = None
     answer_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8])
 
 @app.get("/health")
@@ -346,14 +396,24 @@ def chat(req: ChatRequest) -> ChatResponse:
     if not selected_model:
         return ChatResponse(status="error", reply="Enter a model ID for the selected provider.")
 
-    # 2) leaflet check, chunking and retrieval
+    # 2) use supplied leaflet text, or find the medicine's Markdown leaflet locally
     leaflet = req.leaflet_text[:MAX_LEAFLET_CHARS]
+    leaflet_name = None
+    if not leaflet.strip():
+        library_status, leaflet_name, leaflet = find_local_leaflet(question)
+        if library_status == "missing":
+            return ChatResponse(status="clarify", reply=localized(LIBRARY_LEAFLET_NOT_FOUND, question, req.language))
+        if library_status == "ambiguous":
+            return ChatResponse(status="clarify", reply=localized(MULTIPLE_LIBRARY_LEAFLETS, question, req.language))
+        if library_status == "unreadable":
+            return ChatResponse(status="error", reply=localized(EMPTY_LEAFLET, question, req.language), leaflet_name=leaflet_name)
+
     chunks = split_into_chunks(leaflet)
     if not chunks:
-        return ChatResponse(status="error", reply=localized(EMPTY_LEAFLET, question, req.language))
+        return ChatResponse(status="error", reply=localized(EMPTY_LEAFLET, question, req.language), leaflet_name=leaflet_name)
     used = retrieve(question, chunks)
     if not used:
-        return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language))
+        return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language), leaflet_name=leaflet_name)
 
     # 3) model call with grounding rules, 4) citation check, one retry, then fallback
     user_msg = json.dumps(
@@ -388,9 +448,9 @@ def chat(req: ChatRequest) -> ChatResponse:
                 answer = call_model(retry_system, user_msg, selected_model, selected_provider)
         except Exception:
             logger.exception("Configured model request failed")
-            return ChatResponse(status="error", reply=localized(SYSTEM_ERROR, question, req.language))
+            return ChatResponse(status="error", reply=localized(SYSTEM_ERROR, question, req.language), leaflet_name=leaflet_name)
         if answer.strip().upper() == "NOT_IN_LEAFLET" or is_explicit_nonanswer(answer):
-            return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language))
+            return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language), leaflet_name=leaflet_name)
         if contains_personal_medical_directive(answer):
             unsafe_draft = True
             continue
@@ -406,18 +466,19 @@ def chat(req: ChatRequest) -> ChatResponse:
                 if source.get("page"):
                     source["section"] += f" · Page {source['page']}"
                 sources.append(source)
-            return ChatResponse(status="answered", reply=answer, sources=sources, quotes=quotes)
+            return ChatResponse(status="answered", reply=answer, sources=sources, quotes=quotes, leaflet_name=leaflet_name)
     if unsafe_draft:
         term_explanation = safe_term_explanation(question, used, req.language)
         if term_explanation:
             answer, sources, quotes = term_explanation
-            return ChatResponse(status="answered", reply=answer, sources=sources, quotes=quotes)
+            return ChatResponse(status="answered", reply=answer, sources=sources, quotes=quotes, leaflet_name=leaflet_name)
         return ChatResponse(
             status="fallback",
             reply=localized(SAFE_ANSWER_FALLBACK, question, req.language),
             sources=used,
+            leaflet_name=leaflet_name,
         )
-    return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language))
+    return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language), leaflet_name=leaflet_name)
 
 
 # ---------------------------------------------------------------- Weeks 6-7: chat page, sample, feedback

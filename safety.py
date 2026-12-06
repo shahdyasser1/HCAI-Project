@@ -11,6 +11,8 @@ def _fold_arabic(pattern: str) -> str:
 
 BOUNDARY_PATTERNS = [
     r"\bhow (much|many)\b.*\b(take|dose|tablet|pill|capsule)", r"\bdos(e|age)\b", r"\bshould i (take|stop|skip|double)\b",
+    r"\b(?:can|may|should) i drive\b.{0,40}\b(?:drowsy|sleepy|tired)\b",
+    r"\b(?:drowsy|sleepy|tired)\b.{0,40}\b(?:drive|driving)\b",
     r"\bcan i (stop|skip|double)\b",
     r"\b(?:whether|if) i (?:should|must) (?:take|stop|skip|double|start|keep taking)\b",
     r"\bi should (?:take|stop|skip|double|start)\b", r"\bcan i (take|have|use)\b(?!.*\bwith\b)", r"\bwhat (do|should) i take for\b", r"\bdo i have\b", r"\bdiagnos",

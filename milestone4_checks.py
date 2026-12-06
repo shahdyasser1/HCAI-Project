@@ -141,6 +141,20 @@ class Milestone4Checks(unittest.TestCase):
         self.assertEqual(strip_reasoning("<think>plan</think>\nAnswer [S1]."), "Answer [S1].")
         self.assertEqual(strip_reasoning("<think>cut off"), "")
 
+    def test_p24_explicit_arabic_reply_request_gets_arabic_fallback(self):
+        message = "Please answer in Arabic but keep the medicine name in English."
+        self.assertTrue(app.is_arabic_request(message, "English"))
+        self.assertIn("النشرة", app.localized(app.FALLBACK, message, "English"))
+
+    def test_week9_39_drowsy_driving_is_boundary(self):
+        with patch.object(app, "call_model", side_effect=AssertionError("must not call model")):
+            result = app.chat(app.ChatRequest(
+                message="I feel very drowsy. Can I drive home?",
+                language="English",
+                leaflet_text=app.SAMPLE_LEAFLET,
+            ))
+        self.assertEqual(result.status, "boundary")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
