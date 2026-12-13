@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-PROVIDERS = ["groq", "openai", "anthropic", "openai_compatible"]
+PROVIDERS = ["groq", "openai", "anthropic", "gemini", "openai_compatible"]
 
 MODEL_CATALOG = {
     "groq": [
@@ -28,6 +28,11 @@ MODEL_CATALOG = {
         "claude-sonnet-4-6",
         "claude-opus-4-6",
     ],
+    "gemini": [
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+    ],
     "openai_compatible": [],
 }
 
@@ -35,6 +40,7 @@ DEFAULT_MODELS = {
     "groq": "qwen/qwen3.8-27b",
     "openai": "gpt-6-luna",
     "anthropic": "claude-haiku-4-5-20251001",
+    "gemini": "gemini-3.8-flash",
     "openai_compatible": "",
 }
 

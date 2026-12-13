@@ -25,6 +25,7 @@ def get_provider_key(provider: str, default_provider: str) -> Optional[str]:
         "groq": "GROQ_API_KEY",
         "openai": "OPENAI_API_KEY",
         "anthropic": "ANTHROPIC_API_KEY",
+        "gemini": "GEMINI_API_KEY",
         "openai_compatible": "OPENAI_COMPATIBLE_API_KEY",
     }
     provider_key = os.getenv(provider_key_names.get(provider, ""))
@@ -42,7 +43,7 @@ def call_model(
     default_provider: str,
 ) -> str:
     """Call the chosen service; credentials and endpoints remain backend-only."""
-    if provider not in {"groq", "openai", "anthropic", "openai_compatible"}:
+    if provider not in {"groq", "openai", "anthropic", "gemini", "openai_compatible"}:
         raise RuntimeError("Choose a supported AI provider.")
     api_key = get_provider_key(provider, default_provider)
     if not api_key:
@@ -72,6 +73,7 @@ def call_model(
     base_urls = {
         "groq": "https://api.groq.com/openai/v1",
         "openai": "https://api.openai.com/v1",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
     }
     base_url = base_urls.get(provider)
     if provider == "openai_compatible":
@@ -79,13 +81,18 @@ def call_model(
         if not base_url:
             raise RuntimeError("Set LLM_BASE_URL for the OpenAI-compatible provider.")
 
+    token_limit = (
+        {"max_tokens": MAX_OUTPUT_TOKENS}
+        if provider == "gemini"
+        else {"max_completion_tokens": MAX_OUTPUT_TOKENS}
+    )
     response = OpenAI(api_key=api_key, base_url=base_url).chat.completions.create(
         model=model,
-        max_completion_tokens=MAX_OUTPUT_TOKENS,
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
+        **token_limit,
     )
     answer = strip_reasoning(response.choices[0].message.content or "")
     if not answer:

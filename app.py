@@ -128,6 +128,9 @@ GREETING_REPLY = "Hi! Ask me about a section of your leaflet, for example the wa
 SECTION_TITLES = [
     "what it is for", "what is it for", "indications", "do not take", "contraindications", "warnings",
     "precautions", "interactions", "side effects", "adverse reactions", "ingredients", "how to store", "how to take",
+    "children and adolescents", "children or adolescents", "pregnancy and breast-feeding", "pregnancy and breastfeeding",
+    "active substance", "active ingredient", "other medicines", "driving and using machines", "how to use",
+    "what you need to know before you take", "hypersensitivity reactions", "what it is used for",
 ]
 
 def split_into_chunks(leaflet: str) -> list[dict]:
@@ -156,7 +159,21 @@ def split_into_chunks(leaflet: str) -> list[dict]:
                 page = int(page_heading.group(1))
             continue
         stripped = line.strip().rstrip(":")
-        if stripped and len(stripped) < 40 and not line.strip().endswith(".") and any(t in stripped.lower() for t in SECTION_TITLES):
+        numbered_heading = re.match(r"^\d+(?:\.\d+)*[.)]?\s+(.+)$", stripped)
+        numbered_heading_text = numbered_heading.group(1).lower() if numbered_heading else ""
+        is_numbered_section = (
+            numbered_heading is not None
+            and len(stripped) <= 120
+            and any(term in numbered_heading_text for term in (
+                "what ", "how to ", "do not take", "warnings", "precautions", "side effects",
+                "adverse reactions", "interactions", "pregnancy", "breast-feeding", "breastfeeding",
+                "ingredients", "children and adolescents", "children or adolescents", "how to store",
+            ))
+        )
+        if stripped and not line.strip().endswith(".") and (
+            (len(stripped) < 40 and any(t in stripped.lower() for t in SECTION_TITLES))
+            or is_numbered_section
+        ):
             flush(); title, buf = stripped, []
         elif stripped:
             buf.append(stripped)
@@ -202,6 +219,7 @@ Rules:
 1. Use ONLY the leaflet chunks provided. Do not use outside knowledge about the medicine.
 2. After each statement, cite the chunk ID in square brackets, for example [S2].
 3. Include one short quote (under 15 words) copied exactly from a chunk, in double quotes, with its chunk ID.
+Begin directly with the answer; do not add a title, heading, or uncited preamble. Put a citation at the end of every complete sentence.
 4. If the chunks do not answer the question, reply with exactly: NOT_IN_LEAFLET
 5. Never give dosage, diagnosis or treatment advice and never say whether the user should take or stop a medicine.
 6. Explain medical terms in simple words. Keep the answer under 120 words.
@@ -249,31 +267,38 @@ def split_answer_sentences(answer: str) -> list[str]:
     return sentences
 
 
-def verify_citations(answer: str, used_chunks: list[dict]) -> bool:
-    """Require sentence citations and bind every short quote to its cited chunk."""
+def citation_validation_failure_reason(answer: str, used_chunks: list[dict]) -> Optional[str]:
+    """Explain why an answer failed citation checks without logging its contents."""
     chunks_by_id = {chunk["id"]: chunk for chunk in used_chunks}
     sentences = split_answer_sentences(answer.strip())
     if not sentences:
-        return False
+        return "empty_answer"
 
     quote_count = 0
     for sentence in sentences:
         sentence_ids = re.findall(r"\[(S\d+)\]", sentence)
-        if not sentence_ids or any(source_id not in chunks_by_id for source_id in sentence_ids):
-            return False
+        if not sentence_ids:
+            return "sentence_missing_citation"
+        if any(source_id not in chunks_by_id for source_id in sentence_ids):
+            return "citation_not_in_retrieved_passages"
         if not re.search(r"\[(S\d+)\]\s*[.!?؟]*$", sentence):
-            return False
+            return "citation_not_at_sentence_end"
 
         quotes = re.findall(r"[\"\u201c](.+?)[\"\u201d]", sentence)
         quote_count += len(quotes)
         for quote in quotes:
             if len(quote.split()) > 15:
-                return False
+                return "quote_over_15_words"
             exact = quote.casefold()
             if not any(exact in chunks_by_id[source_id]["text"].casefold() for source_id in sentence_ids):
-                return False
+                return "quote_not_exact_in_cited_passage"
 
-    return quote_count > 0
+    return None if quote_count else "no_exact_quote"
+
+
+def verify_citations(answer: str, used_chunks: list[dict]) -> bool:
+    """Require sentence citations and bind every short quote to its cited chunk."""
+    return citation_validation_failure_reason(answer, used_chunks) is None
 
 
 def contains_personal_medical_directive(answer: str) -> bool:
@@ -413,6 +438,7 @@ def chat(req: ChatRequest) -> ChatResponse:
         return ChatResponse(status="error", reply=localized(EMPTY_LEAFLET, question, req.language), leaflet_name=leaflet_name)
     used = retrieve(question, chunks)
     if not used:
+        logger.info("Answer fallback: reason=no_retrieved_passages; chunk_count=%d", len(chunks))
         return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language), leaflet_name=leaflet_name)
 
     # 3) model call with grounding rules, 4) citation check, one retry, then fallback
@@ -433,15 +459,12 @@ def chat(req: ChatRequest) -> ChatResponse:
     )
     system = build_system_prompt(req.language, req.level)
     unsafe_draft = False
+    retry_guidance = None
     for attempt in range(2):
         try:
             retry_system = system
-            if attempt:
-                retry_system += (
-                    "\n\nThe previous draft failed a safety check. Do not tell the user to take, "
-                    "stop, start, skip, or change a medicine. Explain the leaflet in third person, "
-                    "or return NOT_IN_LEAFLET."
-                )
+            if retry_guidance:
+                retry_system += "\n\n" + retry_guidance
             if selected_provider == DEFAULT_PROVIDER and selected_model == MODEL:
                 answer = call_model(retry_system, user_msg)
             else:
@@ -450,11 +473,27 @@ def chat(req: ChatRequest) -> ChatResponse:
             logger.exception("Configured model request failed")
             return ChatResponse(status="error", reply=localized(SYSTEM_ERROR, question, req.language), leaflet_name=leaflet_name)
         if answer.strip().upper() == "NOT_IN_LEAFLET" or is_explicit_nonanswer(answer):
+            logger.info(
+                "Answer fallback: reason=model_nonanswer; attempt=%d; retrieved_chunk_ids=%s",
+                attempt + 1,
+                ",".join(chunk["id"] for chunk in used),
+            )
             return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language), leaflet_name=leaflet_name)
         if contains_personal_medical_directive(answer):
+            logger.info(
+                "Answer draft rejected: reason=personal_medical_directive; attempt=%d; retrieved_chunk_ids=%s",
+                attempt + 1,
+                ",".join(chunk["id"] for chunk in used),
+            )
             unsafe_draft = True
+            retry_guidance = (
+                "The previous draft included direct medical instructions. Do not tell the user to take, "
+                "stop, start, skip, or change a medicine. Describe what the leaflet says in third person, "
+                "or return NOT_IN_LEAFLET."
+            )
             continue
-        if verify_citations(answer, used):
+        citation_failure = citation_validation_failure_reason(answer, used)
+        if citation_failure is None:
             cited = set(re.findall(r"\[(S\d+)\]", answer))
             quotes = re.findall(r"[\"\u201c](.+?)[\"\u201d]", answer)
             # Show only the sections the answer actually cites, and the quoted sentences to highlight.
@@ -467,17 +506,58 @@ def chat(req: ChatRequest) -> ChatResponse:
                     source["section"] += f" · Page {source['page']}"
                 sources.append(source)
             return ChatResponse(status="answered", reply=answer, sources=sources, quotes=quotes, leaflet_name=leaflet_name)
+        logger.info(
+            "Answer draft rejected: reason=citation_validation; detail=%s; attempt=%d; retrieved_chunk_ids=%s",
+            citation_failure,
+            attempt + 1,
+            ",".join(chunk["id"] for chunk in used),
+        )
+        retry_guidance = {
+            "sentence_missing_citation": (
+                "The previous draft contained a sentence without a citation. Remove any uncited title, "
+                "heading, or preamble. Make every complete sentence end with a valid citation like [S9]."
+            ),
+            "citation_not_in_retrieved_passages": (
+                "The previous draft cited a passage that was not provided. Cite only these passage IDs: "
+                + ", ".join(chunk["id"] for chunk in used)
+                + "."
+            ),
+            "citation_not_at_sentence_end": (
+                "The previous draft did not put its citation at the end of every sentence. End each complete "
+                "sentence with its valid [S-number] citation."
+            ),
+            "quote_over_15_words": (
+                "The previous quote was too long. Include a contiguous exact quote of at most 15 words, "
+                "surrounded by double quotes and followed by its citation."
+            ),
+            "quote_not_exact_in_cited_passage": (
+                "The previous quote did not exactly match its cited passage. Copy a short contiguous quote "
+                "verbatim from one of the passages and cite that passage."
+            ),
+            "no_exact_quote": (
+                "The previous draft had no verifiable exact quote. Include one short, contiguous quote "
+                "copied verbatim from a provided passage, surrounded by double quotes and cited."
+            ),
+        }.get(
+            citation_failure,
+            "Correct the previous citation-format problem. Cite each sentence and include one short exact quote.",
+        )
     if unsafe_draft:
         term_explanation = safe_term_explanation(question, used, req.language)
         if term_explanation:
             answer, sources, quotes = term_explanation
             return ChatResponse(status="answered", reply=answer, sources=sources, quotes=quotes, leaflet_name=leaflet_name)
+        logger.info(
+            "Answer fallback: reason=safety_check_retries_exhausted; retrieved_chunk_ids=%s",
+            ",".join(chunk["id"] for chunk in used),
+        )
         return ChatResponse(
             status="fallback",
             reply=localized(SAFE_ANSWER_FALLBACK, question, req.language),
             sources=used,
             leaflet_name=leaflet_name,
         )
+    logger.info("Answer fallback: reason=validation_retries_exhausted; retrieved_chunk_ids=%s", ",".join(chunk["id"] for chunk in used))
     return ChatResponse(status="fallback", reply=localized(FALLBACK, question, req.language), leaflet_name=leaflet_name)
 
 

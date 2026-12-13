@@ -49,10 +49,35 @@ def _expanded(words: list[str]) -> set[str]:
     return expanded
 
 
+SECTION_INTENTS = (
+    ("side effects", re.compile(r"side effects?|adverse reactions?|unwanted effects?", re.I)),
+    ("warnings", re.compile(r"warnings?|precautions?|before taking|before using", re.I)),
+    ("contraindications", re.compile(r"who should not|do not take|must not take|contraindicat", re.I)),
+    ("interactions", re.compile(r"interactions?|other medicines|other medicinal products", re.I)),
+    ("pregnancy", re.compile(r"pregnan|breast.?feed|lactation|fertility", re.I)),
+    ("ingredients", re.compile(r"ingredients?|active substance|active ingredient|what .+ contains", re.I)),
+    ("storage", re.compile(r"stor(?:e|age)|expiry date|use.by date", re.I)),
+    ("children", re.compile(r"children|adolescents|under \d+|age restriction", re.I)),
+    ("administration", re.compile(r"how to (?:take|use)|administ(?:er|ration)|injection|infusion|supplied", re.I)),
+    ("purpose", re.compile(
+        r"what\s+(?:is|are)\s+(?:(?:this|that|it|the medicine)\s+)?(?:used\s+)?for\b"
+        r"|what\s+does\s+(?:it|this|that|the medicine)\s+do\b"
+        r"|what\s+.+\s+for\b|what .+ (?:used for|treat)|indication|purpose",
+        re.I,
+    )),
+    ("driving", re.compile(r"driv(?:e|ing)|drows|sleepiness|alertness|operate machinery", re.I)),
+)
+
+
+def _section_intents(question: str) -> set[str]:
+    return {name for name, pattern in SECTION_INTENTS if pattern.search(question)}
+
+
 def retrieve(question: str, chunks: list[dict], k: int = 3) -> list[dict]:
-    """Rank chunks with a small BM25-style score plus Arabic/English synonyms."""
+    """Rank chunks by lexical overlap and boost headings matching the question intent."""
     query = _expanded(tokens(question))
-    if not query or not chunks:
+    intents = _section_intents(question)
+    if not chunks or (not query and not intents):
         return []
     corpus = [_expanded(tokens(f"{chunk.get('section', '')} {chunk.get('text', '')}")) for chunk in chunks]
     document_frequency = Counter(term for terms in corpus for term in terms)
@@ -66,6 +91,41 @@ def retrieve(question: str, chunks: list[dict], k: int = 3) -> list[dict]:
             idf = math.log(1 + (len(corpus) - df + 0.5) / (df + 0.5))
             tf = 1 + sum(1 for token in tokens(f"{chunk.get('section', '')} {chunk.get('text', '')}") if token == term)
             score += idf * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * length / max(1, avg_len)))
+        heading = normalize(str(chunk.get("section", "")))
+        for intent in intents:
+            if intent == "side effects" and re.search(r"reporting of side effects", heading):
+                continue
+            if intent == "children" and re.search(r"children|adolescents|paediatric|pediatric", heading):
+                score += 5.0
+            elif intent == "contraindications" and re.search(r"do not take|contraindicat|before you take", heading):
+                score += 5.0
+            elif intent == "side effects" and re.search(r"side effects?|adverse reactions?", heading):
+                score += 5.0
+            elif intent == "warnings" and re.search(
+                r"warnings?|precautions?|what you need to know|before you take|do not take|hypersensitivity|important",
+                heading,
+            ):
+                score += 5.0
+            elif intent == "interactions" and re.search(r"interactions?|other medicines|other medicinal products", heading):
+                score += 5.0
+            elif intent == "pregnancy" and re.search(r"pregnan|breast.?feed|lactation|fertility", heading):
+                score += 5.0
+            elif intent == "ingredients" and re.search(r"ingredients?|active substance|what .+ contains", heading):
+                score += 5.0
+            elif intent == "storage" and re.search(r"stor(?:e|age)|expiry date|use.by date", heading):
+                score += 5.0
+            elif intent == "administration" and re.search(r"how to (?:take|use)|administ(?:er|ration)|injection|infusion", heading):
+                score += 5.0
+            elif intent == "purpose" and re.search(r"what .+ (?:used )?for|what .+ treat|indication", heading):
+                score += 5.0
+            elif intent == "driving" and re.search(r"driv(?:e|ing)|drows|sleepiness|alertness|machinery", heading):
+                score += 5.0
+        if "purpose" in intents and re.search(
+            r"\b(?:used to treat|used for|indicated for|treatment of|relieve[sd]?)\b",
+            str(chunk.get("text", "")),
+            re.I,
+        ):
+            score += 3.0
         if score:
             scored.append((score, chunk))
     scored.sort(key=lambda item: item[0], reverse=True)
