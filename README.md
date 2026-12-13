@@ -49,7 +49,7 @@ These instructions use Windows PowerShell. Run them from the repository folder.
    notepad .env
    ```
 
-   The default is Groq. Set `LLM_PROVIDER=groq`, `LLM_API_KEY` to your Groq key, and `MODEL_NAME` to a model available to your account. The example currently uses `qwen/qwen3.8-27b`. Keep the real key only in your local `.env`; never put it in source code, screenshots, or GitHub. For other providers, use the matching provider-specific key shown in `.env.example`. For an OpenAI-compatible service, also set `LLM_BASE_URL`.
+   The default is Groq. Set `LLM_PROVIDER=groq`, `LLM_API_KEY` to your Groq key, and `MODEL_NAME` to a model available to your account. To use Gemini, set `GEMINI_API_KEY` in `.env`, restart the app, then select Gemini in the provider menu. The default Gemini model is `gemini-3.8-flash`; choose a model available to your Google AI account. Keep real keys only in your local `.env`; never put them in source code, screenshots, or GitHub. For other providers, use the matching provider-specific key shown in `.env.example`. For an OpenAI-compatible service, also set `LLM_BASE_URL`.
 
 4. Start the app:
 
@@ -71,7 +71,7 @@ For the clean-clone requirement, verify these steps from a fresh clone of the su
 
 If the user clears the leaflet field, the backend matches a medicine name mentioned in the question to a Markdown filename in extracted_leaflets/ (for example, Panadol.md). It uses only that file as the answer source and shows the matched medicine name in the UI. If no exact filename match is present, or multiple medicines are named, it asks the user to clarify. The library files must be present in the repository for this feature to work from a clean clone.
 
-The application supports Groq, OpenAI, Anthropic, and OpenAI-compatible providers. The API key stays in the backend environment. Questions and retrieved leaflet passages are sent to the selected model provider; use only fictional, public, or synthetic leaflet content.
+The application supports Groq, OpenAI, Anthropic, Gemini, and OpenAI-compatible providers. The API key stays in the backend environment. Questions and retrieved leaflet passages are sent to the selected model provider; use only fictional, public, or synthetic leaflet content.
 
 ## Checks
 
@@ -98,6 +98,23 @@ python run_week_suites.py all
 ```
 
 Their raw status outputs are in `additionals/week*_test_results.csv`. These added suites are exploratory; they do not replace the official original P01–P40 grading run. Their `result` and `note` fields need human grading.
+
+## Tests built from the local Markdown leaflets
+
+The tests/ folder contains one combined set of 100 cases total, with five cases for each of the 20 Markdown leaflets. Each request deliberately leaves leaflet_text empty so the app must match the medicine named in the prompt to its local file. The set includes leaflet-grounded questions, unsupported facts, out-of-scope requests, and safety-boundary prompts. Each case includes an evidence hint to help review the model response.
+
+Start the app, then run from the repository root:
+
+```powershell
+$env:APP_BASE_URL = "http://127.0.0.1:8001"
+$env:TEST_PROVIDER = "gemini"
+$env:TEST_MODEL = "gemini-3.5-flash-lite"
+$env:TEST_TIMEOUT_SECONDS = "300"
+$env:TEST_REQUEST_DELAY_SECONDS = "5"
+python tests/run_leaflet_test_set.py
+```
+
+Set TEST_PROVIDER to gemini to run with the Gemini key in .env; TEST_MODEL and TEST_TIMEOUT_SECONDS are optional (the runner defaults to a 300-second request timeout). Gemini requests are spaced five seconds apart by default to reduce rate-limit errors; set TEST_REQUEST_DELAY_SECONDS to change this. The runner resumes from its results CSV, retries request failures, and saves each result as it finishes. Close the CSV in Excel while the runner is active. If Windows still blocks the main file, progress is saved to tests/results/leaflet_test_results_recovery.csv and the runner resumes from it next time. To rerun selected cases against code changes, set TEST_CASE_IDS to a comma-separated list of case IDs; this updates only those rows and preserves the rest. The result and note columns are left blank for human grading. To regenerate the 100-case set after changing the Markdown leaflets, run python tests/generate_leaflet_test_set.py.
 
 To run that test set, start the app with a real key and run:
 
